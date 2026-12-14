@@ -35,20 +35,29 @@ func GracefulShutdown(server *http.Server, log *slog.Logger) {
 	defer cancel()
 	log.Info("Shutting down...")
 	if err := server.Shutdown(shutdownCtx); err != nil {
-		log.Info("error when shutdown server", "error", err)
+		log.Error("failed to gracfully shutdown server", "err", err)
 		server.Close()
 	}
 	log.Info("Server stopped")
 }
 
 func main() {
-	logger := slog.New(slog.NewJSONHandler(
-		os.Stdout, nil,
-	))
-
 	if err := godotenv.Load(".env"); err != nil {
-		logger.Error("error when load env file", "error", err)
+		slog.Warn("error when load env file", "error", err)
 	}
+
+	var slogHandler slog.Handler
+	env := os.Getenv("APP_ENV")
+
+	if env == "PRODUCTION" {
+		slogHandler = slog.NewJSONHandler(
+			os.Stdout, &slog.HandlerOptions{Level: slog.LevelInfo},
+		)
+	} else {
+		slogHandler = slog.NewTextHandler(os.Stdout, &slog.HandlerOptions{Level: slog.LevelDebug})
+	}
+
+	logger := slog.New(slogHandler)
 
 	port := os.Getenv("PORT")
 	if port == "" {
@@ -58,8 +67,14 @@ func main() {
 	timeoutCtx, cancel := context.WithTimeout(context.Background(), time.Second*5)
 	defer cancel()
 
-	db := db.DBConnection(timeoutCtx, logger)
-	defer db.Close()
+	pool, err := db.DBConnection(timeoutCtx)
+	if err != nil {
+		logger.Error("failed to connect to database", "err", err)
+		os.Exit(1)
+	}
+	defer pool.Close()
+
+	logger.Info("database connected")
 
 	sessionManager := scs.New()
 	// validity period configuration
@@ -70,7 +85,7 @@ func main() {
 	sessionManager.Cookie.HttpOnly = true                 // to prevent JS in browser read cookie session(xss)
 	sessionManager.Cookie.SameSite = http.SameSiteLaxMode // to prevent other site send malicious req(CSRF)
 
-	sessionManager.Store = pgxstore.New(db)
+	sessionManager.Store = pgxstore.New(pool)
 
 	mux := http.NewServeMux()
 
@@ -86,16 +101,16 @@ func main() {
 
 	validator := validator.New(validator.WithRequiredStructEnabled())
 
-	userRepository := repository.NewUserRepository(db)
-	userUsecase := usecase.NewAuthUsecase(userRepository)
+	userRepository := repository.NewUserRepository(pool)
+	userUsecase := usecase.NewUserUsecase(userRepository)
 	userHandler := handler.NewHandler(sessionManager, userUsecase, validator)
 
 	userHandler.UserRoutes(mux)
 
-	logger.Info("Server is running on ", "port", port)
+	logger.Info("server started", "addr", ":"+port)
 	go func() {
 		if err := server.ListenAndServe(); err != nil && err != http.ErrServerClosed {
-			logger.Info("Error when listen and serve connection", "error", err)
+			logger.Error("Error when listen and serve connection", "err", err)
 		}
 	}()
 

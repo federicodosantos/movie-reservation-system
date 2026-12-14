@@ -5,17 +5,17 @@ import (
 	"encoding/json/v2"
 	"errors"
 	"net/http"
-	"time"
 
 	"github.com/alexedwards/scs/v2"
-	"github.com/federicodosantos/movieReservationSystem/internal/model"
+	"github.com/federicodosantos/movieReservationSystem/internal/domain"
 	"github.com/federicodosantos/movieReservationSystem/internal/usecase"
 	"github.com/go-playground/validator/v10"
 )
 
 type IUserUsecase interface {
-	Register(ctx context.Context, req *usecase.UserRegisterInput) (*model.User, error)
+	Register(ctx context.Context, req *usecase.UserRegisterInput) (*domain.User, error)
 	Login(ctx context.Context, req *usecase.UserLoginInput) (int64, error)
+	GetUserByID(ctx context.Context, userID int64) (*domain.User, error)
 }
 
 type UserHandler struct {
@@ -52,12 +52,23 @@ func (lr LoginRequest) validate(v *validator.Validate) error {
 }
 
 type UserResponse struct {
-	ID        int64     `json:"id"`
-	Name      string    `json:"name"`
-	Email     string    `json:"email"`
-	RoleID    int       `json:"role_id"`
-	CreatedAt time.Time `json:"created_at"`
-	UpdatedAt time.Time `json:"updated_at"`
+	ID        int64  `json:"id"`
+	Name      string `json:"name"`
+	Email     string `json:"email"`
+	RoleID    int    `json:"role_id"`
+	CreatedAt string `json:"created_at"`
+	UpdatedAt string `json:"updated_at"`
+}
+
+func toUserResponse(mu *domain.User) *UserResponse {
+	return &UserResponse{
+		ID:        mu.ID,
+		Name:      mu.Name,
+		Email:     mu.Email,
+		RoleID:    mu.RoleID,
+		CreatedAt: timeConversion(mu.CreatedAt),
+		UpdatedAt: timeConversion(mu.UpdatedAt),
+	}
 }
 
 func (uh *UserHandler) validateRequest(req any) error {
@@ -71,6 +82,10 @@ func (uh *UserHandler) UserRoutes(mux *http.ServeMux) {
 
 	mux.HandleFunc("POST /login", func(w http.ResponseWriter, r *http.Request) {
 		uh.Login(w, r)
+	})
+
+	mux.HandleFunc("GET /user", func(w http.ResponseWriter, r *http.Request) {
+		uh.GetUserData(w, r)
 	})
 }
 
@@ -105,7 +120,7 @@ func (uh *UserHandler) Register(w http.ResponseWriter, r *http.Request) {
 	})
 
 	if err != nil {
-		if errors.Is(err, usecase.ErrEmailAlreadyExists) {
+		if errors.Is(err, domain.ErrEmailAlreadyExists) {
 			writeError(w, http.StatusConflict, ErrorResponse{
 				Error: APIError{
 					Code:    "EMAIL_EXISTS",
@@ -123,15 +138,10 @@ func (uh *UserHandler) Register(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	resp := toUserResponse(user)
+
 	writeSuccess(w, http.StatusCreated, SuccessResponse{
-		Data: UserResponse{
-			ID:        user.ID,
-			Name:      user.Name,
-			Email:     user.Email,
-			RoleID:    user.RoleID,
-			CreatedAt: user.CreatedAt,
-			UpdatedAt: user.UpdatedAt,
-		},
+		Data: resp,
 	})
 }
 
@@ -177,5 +187,39 @@ func (uh *UserHandler) Login(w http.ResponseWriter, r *http.Request) {
 	uh.session.Put(ctx, "authenticatedUserID", userID)
 	writeSuccess(w, http.StatusOK, SuccessResponse{
 		Data: "Login successfully!",
+	})
+}
+
+func (uh *UserHandler) GetUserData(w http.ResponseWriter, r *http.Request) {
+	ctx := r.Context()
+
+	userID := uh.session.GetInt64(ctx, "authenticatedUserID")
+
+	user, err := uh.uc.GetUserByID(ctx, userID)
+	if err != nil {
+		switch {
+		case errors.Is(err, domain.ErrNotFound):
+			writeError(w, http.StatusUnauthorized, ErrorResponse{
+				Error: APIError{
+					Code:    "USER_NOT_FOUND",
+					Message: "user data not found",
+				},
+			})
+			return
+		default:
+			writeError(w, http.StatusInternalServerError, ErrorResponse{
+				Error: APIError{
+					Code:    "INTERNAL_SERVER_ERROR",
+					Message: "internal server error",
+				},
+			})
+			return
+		}
+	}
+
+	resp := toUserResponse(user)
+
+	writeSuccess(w, http.StatusOK, SuccessResponse{
+		Data: resp,
 	})
 }

@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"reflect"
 	"strings"
+	"time"
 
 	"github.com/go-playground/validator/v10"
 )
@@ -130,4 +131,13 @@ func jsonFieldName(v any, structField string) string {
 	}
 
 	return name
+}
+
+func timeConversion(rawTime time.Time) string {
+	loc, err := time.LoadLocation("Asia/Jakarta")
+	if err != nil {
+		return ""
+	}
+
+	return rawTime.In(loc).Format("2006-01-02 15:04:05")
 }

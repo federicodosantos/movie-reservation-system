@@ -3,7 +3,6 @@ package db
 import (
 	"context"
 	"fmt"
-	"log/slog"
 	"os"
 	"time"
 
@@ -11,7 +10,7 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 )
 
-func DBConnection(ctx context.Context, log *slog.Logger) *pgxpool.Pool {
+func DBConnection(ctx context.Context) (*pgxpool.Pool, error) {
 	username := os.Getenv("DB_USERNAME")
 	password := os.Getenv("DB_PASSWORD")
 	port := os.Getenv("DB_PORT")
@@ -29,8 +28,7 @@ func DBConnection(ctx context.Context, log *slog.Logger) *pgxpool.Pool {
 
 	config, err := pgxpool.ParseConfig(dsn)
 	if err != nil {
-		log.Error("error occur when build config from conn string", err)
-		return nil
+		return nil, fmt.Errorf("failed to build database config: %w", err)
 	}
 
 	// config for min and max connection capacity
@@ -44,17 +42,13 @@ func DBConnection(ctx context.Context, log *slog.Logger) *pgxpool.Pool {
 
 	pool, err := pgxpool.NewWithConfig(ctx, config)
 	if err != nil {
-		log.Error("error when open postgre connection pool",
-			"error message", err)
-		return nil
+		return nil, fmt.Errorf("failed to open connection pool: %w", err)
 	}
 
 	if err := pool.Ping(ctx); err != nil {
 		pool.Close()
-		log.Error("error occur when ping to database", err)
-		os.Exit(1)
+		return nil, fmt.Errorf("failed to ping to the database: %w", err)
 	}
 
-	log.Info("DB Connected")
-	return pool
+	return pool, nil
 }

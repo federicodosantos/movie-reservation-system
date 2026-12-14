@@ -5,24 +5,23 @@ import (
 	"errors"
 	"fmt"
 
-	"github.com/federicodosantos/movieReservationSystem/internal/model"
+	"github.com/federicodosantos/movieReservationSystem/internal/domain"
 	"golang.org/x/crypto/bcrypt"
 )
 
-var ErrEmailAlreadyExists = errors.New("email already exists")
-
 type IUserRepository interface {
-	CreateUser(ctx context.Context, user *model.User) error
-	GetUser(ctx context.Context, email string) (*model.User, error)
+	CreateUser(ctx context.Context, user *domain.User) error
+	GetUser(ctx context.Context, email string) (*domain.User, error)
 	CheckEmail(ctx context.Context, email string) (bool, error)
+	GetUserByID(ctx context.Context, userID int64) (*domain.User, error)
 }
 
-type AuthUsecase struct {
+type UserUsecase struct {
 	ur IUserRepository
 }
 
-func NewAuthUsecase(ur IUserRepository) *AuthUsecase {
-	return &AuthUsecase{
+func NewUserUsecase(ur IUserRepository) *UserUsecase {
+	return &UserUsecase{
 		ur: ur,
 	}
 }
@@ -38,16 +37,16 @@ type UserLoginInput struct {
 	Password string
 }
 
-func (au *AuthUsecase) Register(ctx context.Context, req *UserRegisterInput) (*model.User, error) {
+func (uc *UserUsecase) Register(ctx context.Context, req *UserRegisterInput) (*domain.User, error) {
 	const userRoleID int = 2
 
-	exists, err := au.ur.CheckEmail(ctx, req.Email)
+	exists, err := uc.ur.CheckEmail(ctx, req.Email)
 	if err != nil {
 		return nil, err
 	}
 
 	if exists {
-		return nil, ErrEmailAlreadyExists
+		return nil, domain.ErrEmailAlreadyExists
 	}
 
 	hashedPassword, err := bcrypt.GenerateFromPassword([]byte(req.Password), bcrypt.DefaultCost)
@@ -55,22 +54,22 @@ func (au *AuthUsecase) Register(ctx context.Context, req *UserRegisterInput) (*m
 		return nil, err
 	}
 
-	createdUser := &model.User{
+	createdUser := &domain.User{
 		Name:     req.Name,
 		Email:    req.Email,
 		Password: string(hashedPassword),
 		RoleID:   userRoleID,
 	}
 
-	if err := au.ur.CreateUser(ctx, createdUser); err != nil {
+	if err := uc.ur.CreateUser(ctx, createdUser); err != nil {
 		return nil, err
 	}
 
 	return createdUser, nil
 }
 
-func (au *AuthUsecase) Login(ctx context.Context, req *UserLoginInput) (int64, error) {
-	user, err := au.ur.GetUser(ctx, req.Email)
+func (uc *UserUsecase) Login(ctx context.Context, req *UserLoginInput) (int64, error) {
+	user, err := uc.ur.GetUser(ctx, req.Email)
 	if err != nil {
 		return 0, err
 	}
@@ -83,4 +82,16 @@ func (au *AuthUsecase) Login(ctx context.Context, req *UserLoginInput) (int64, e
 	}
 
 	return user.ID, nil
+}
+
+func (uc *UserUsecase) GetUserByID(ctx context.Context, userID int64) (*domain.User, error) {
+	user, err := uc.ur.GetUserByID(ctx, userID)
+	if err != nil {
+		if errors.Is(err, domain.ErrNotFound) {
+			return nil, domain.ErrNotFound
+		}
+		return nil, fmt.Errorf("(usecase)error occur when get user by id: %w", err)
+	}
+
+	return user, nil
 }

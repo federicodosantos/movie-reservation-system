@@ -6,15 +6,13 @@ import (
 	"errors"
 	"fmt"
 
-	"github.com/federicodosantos/movieReservationSystem/internal/model"
+	"github.com/federicodosantos/movieReservationSystem/internal/domain"
+	model "github.com/federicodosantos/movieReservationSystem/internal/domain"
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 )
 
-var (
-	ErrUnexpectedRows = errors.New("unexpected rows affected")
-	ErrNotFound       = errors.New("data not found")
-)
+var ()
 
 type UserRepository struct {
 	db *pgxpool.Pool
@@ -26,7 +24,7 @@ func NewUserRepository(db *pgxpool.Pool) *UserRepository {
 	}
 }
 
-func (ur *UserRepository) CreateUser(ctx context.Context, user *model.User) error {
+func (ur *UserRepository) CreateUser(ctx context.Context, user *domain.User) error {
 	const query = `
 	INSERT INTO users (name, email, password, role_id)
 	VALUES ($1, $2, $3, $4)`
@@ -39,13 +37,13 @@ func (ur *UserRepository) CreateUser(ctx context.Context, user *model.User) erro
 	rows := res.RowsAffected()
 
 	if rows != 1 {
-		return fmt.Errorf("create user: %w", ErrUnexpectedRows)
+		return fmt.Errorf("create user: %w", domain.ErrUnexpectedRows)
 	}
 
 	return nil
 }
 
-func (ur *UserRepository) GetUser(ctx context.Context, email string) (*model.User, error) {
+func (ur *UserRepository) GetUser(ctx context.Context, email string) (*domain.User, error) {
 	user := &model.User{}
 
 	const query = `
@@ -70,7 +68,7 @@ func (ur *UserRepository) GetUser(ctx context.Context, email string) (*model.Use
 			&user.CreatedAt,
 			&user.UpdatedAt); err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
-			return nil, fmt.Errorf("email/password not found: %w", ErrNotFound)
+			return nil, fmt.Errorf("email/password not found: %w", domain.ErrNotFound)
 		}
 		return nil, fmt.Errorf("unexpected error: %w", err)
 	}
@@ -91,4 +89,37 @@ func (ur *UserRepository) CheckEmail(ctx context.Context, email string) (bool, e
 	}
 
 	return exists, nil
+}
+
+func (ur *UserRepository) GetUserByID(ctx context.Context, userID int64) (*domain.User, error) {
+	const query = `
+	SELECT
+		id,
+		name,
+		email,
+	 	password,
+		role_id,
+	 	created_at,
+		updated_at
+	FROM users WHERE id = $1 LIMIT 1`
+
+	user := &model.User{}
+
+	if err := ur.db.
+		QueryRow(ctx, query, userID).
+		Scan(
+			&user.ID,
+			&user.Name,
+			&user.Email,
+			&user.Password,
+			&user.RoleID,
+			&user.CreatedAt,
+			&user.UpdatedAt); err != nil {
+		if errors.Is(err, pgx.ErrNoRows) {
+			return nil, fmt.Errorf("email/password not found: %w", domain.ErrNotFound)
+		}
+		return nil, fmt.Errorf("unexpected error: %w", err)
+	}
+
+	return user, nil
 }
