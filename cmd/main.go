@@ -102,10 +102,16 @@ func main() {
 	validator := validator.New(validator.WithRequiredStructEnabled())
 
 	userRepository := repository.NewUserRepository(pool)
+	movieRepository := repository.NewMovieRepository(pool)
+
 	userUsecase := usecase.NewUserUsecase(userRepository)
+	movieUsecase := usecase.NewMovieUsecase(movieRepository)
+
 	userHandler := handler.NewHandler(sessionManager, userUsecase, validator)
+	movieHandler := handler.NewMovieHandler(movieUsecase, validator)
 
 	userHandler.UserRoutes(mux)
+	movieHandler.MovieRoutes(mux)
 
 	logger.Info("server started", "addr", ":"+port)
 	go func() {

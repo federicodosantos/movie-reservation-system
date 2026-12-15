@@ -78,7 +78,7 @@ func (uc *UserUsecase) Login(ctx context.Context, req *UserLoginInput) (int64, e
 		[]byte(user.Password),
 		[]byte(req.Password),
 	); err != nil {
-		return 0, fmt.Errorf("invalid email or password", err)
+		return 0, fmt.Errorf("invalid email or password: %w", err)
 	}
 
 	return user.ID, nil

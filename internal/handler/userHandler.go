@@ -71,10 +71,6 @@ func toUserResponse(mu *domain.User) *UserResponse {
 	}
 }
 
-func (uh *UserHandler) validateRequest(req any) error {
-	return uh.validate.Struct(req)
-}
-
 func (uh *UserHandler) UserRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("POST /register", func(w http.ResponseWriter, r *http.Request) {
 		uh.Register(w, r)

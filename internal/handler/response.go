@@ -97,6 +97,8 @@ func validationMessage(err validator.FieldError) string {
 		return fmt.Sprintf("must be at least %s characters", err.Param())
 	case "max":
 		return fmt.Sprintf("must be at most %s characters", err.Param())
+	case "gt":
+		return fmt.Sprintf("must be greater than %s", err.Param())
 	default:
 		return "has an invalid value"
 	}
