@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"encoding/gob"
 	"fmt"
 	"log/slog"
 	"net/http"
@@ -42,6 +43,8 @@ func GracefulShutdown(server *http.Server, log *slog.Logger) {
 }
 
 func main() {
+	gob.Register(handler.AuthSession{})
+
 	if err := godotenv.Load(".env"); err != nil {
 		slog.Warn("error when load env file", "error", err)
 	}
@@ -94,6 +97,8 @@ func main() {
 		Handler: sessionManager.LoadAndSave(mux), //LoadAndSave is middleware to use for load and save session data for current req
 	}
 
+	middleware := handler.NewMiddleware(sessionManager)
+
 	mux.HandleFunc("GET /health", func(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(http.StatusOK)
 		w.Write([]byte("OK"))
@@ -111,7 +116,7 @@ func main() {
 	movieHandler := handler.NewMovieHandler(movieUsecase, validator)
 
 	userHandler.UserRoutes(mux)
-	movieHandler.MovieRoutes(mux)
+	movieHandler.MovieRoutes(mux, middleware)
 
 	logger.Info("server started", "addr", ":"+port)
 	go func() {

@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json/v2"
 	"errors"
+	"log"
 	"net/http"
 
 	"github.com/alexedwards/scs/v2"
@@ -14,7 +15,7 @@ import (
 
 type IUserUsecase interface {
 	Register(ctx context.Context, req *usecase.UserRegisterInput) (*domain.User, error)
-	Login(ctx context.Context, req *usecase.UserLoginInput) (int64, error)
+	Login(ctx context.Context, req *usecase.UserLoginInput) (*usecase.UserLoginResponse, error)
 	GetUserByID(ctx context.Context, userID int64) (*domain.User, error)
 }
 
@@ -165,22 +166,36 @@ func (uh *UserHandler) Login(w http.ResponseWriter, r *http.Request) {
 
 	ctx := r.Context()
 
-	userID, err := uh.uc.Login(ctx, &usecase.UserLoginInput{
+	resp, err := uh.uc.Login(ctx, &usecase.UserLoginInput{
 		Email:    req.Email,
 		Password: req.Password,
 	})
-
+	log.Print(err)
 	if err != nil {
-		writeError(w, http.StatusInternalServerError, ErrorResponse{
-			Error: APIError{
-				Code:    "INTERNAL_SERVER_ERROR",
-				Message: "Internal server error",
-			},
-		})
-		return
+		switch {
+		case errors.Is(err, domain.ErrNotFound):
+			writeError(w, http.StatusNotFound, ErrorResponse{
+				Error: APIError{
+					Code:    "USER_NOT_FOUND",
+					Message: "user not found",
+				},
+			})
+			return
+		default:
+			writeError(w, http.StatusInternalServerError, ErrorResponse{
+				Error: APIError{
+					Code:    "INTERNAL_SERVER_ERROR",
+					Message: "Internal server error",
+				},
+			})
+			return
+		}
 	}
 
-	uh.session.Put(ctx, "authenticatedUserID", userID)
+	uh.session.Put(ctx, authSessionKey, AuthSession{
+		UserID: resp.UserID,
+		RoleID: resp.RoleID,
+	})
 	writeSuccess(w, http.StatusOK, SuccessResponse{
 		Data: "Login successfully!",
 	})
@@ -189,9 +204,8 @@ func (uh *UserHandler) Login(w http.ResponseWriter, r *http.Request) {
 func (uh *UserHandler) GetUserData(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
 
-	userID := uh.session.GetInt64(ctx, "authenticatedUserID")
-
-	user, err := uh.uc.GetUserByID(ctx, userID)
+	auth := uh.session.Get(r.Context(), authSessionKey).(AuthSession)
+	user, err := uh.uc.GetUserByID(ctx, auth.UserID)
 	if err != nil {
 		switch {
 		case errors.Is(err, domain.ErrNotFound):

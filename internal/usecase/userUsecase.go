@@ -37,6 +37,11 @@ type UserLoginInput struct {
 	Password string
 }
 
+type UserLoginResponse struct {
+	UserID int64
+	RoleID int
+}
+
 func (uc *UserUsecase) Register(ctx context.Context, req *UserRegisterInput) (*domain.User, error) {
 	const userRoleID int = 2
 
@@ -68,20 +73,23 @@ func (uc *UserUsecase) Register(ctx context.Context, req *UserRegisterInput) (*d
 	return createdUser, nil
 }
 
-func (uc *UserUsecase) Login(ctx context.Context, req *UserLoginInput) (int64, error) {
+func (uc *UserUsecase) Login(ctx context.Context, req *UserLoginInput) (*UserLoginResponse, error) {
 	user, err := uc.ur.GetUser(ctx, req.Email)
 	if err != nil {
-		return 0, err
+		return nil, err
 	}
 
 	if err := bcrypt.CompareHashAndPassword(
 		[]byte(user.Password),
 		[]byte(req.Password),
 	); err != nil {
-		return 0, fmt.Errorf("invalid email or password: %w", err)
+		return nil, fmt.Errorf("invalid email or password: %w", err)
 	}
 
-	return user.ID, nil
+	return &UserLoginResponse{
+		UserID: user.ID,
+		RoleID: user.RoleID,
+	}, nil
 }
 
 func (uc *UserUsecase) GetUserByID(ctx context.Context, userID int64) (*domain.User, error) {

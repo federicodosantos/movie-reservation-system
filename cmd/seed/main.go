@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"fmt"
 	"log"
 	"log/slog"
 	"os"
@@ -10,6 +11,7 @@ import (
 	"github.com/federicodosantos/movieReservationSystem/db"
 	"github.com/jackc/pgx/v5"
 	"github.com/joho/godotenv"
+	"golang.org/x/crypto/bcrypt"
 )
 
 func main() {
@@ -43,6 +45,10 @@ func main() {
 		log.Fatal(err)
 	}
 
+	if err := seedAdmin(ctx, tx); err != nil {
+		log.Fatal(err)
+	}
+
 	if err := seedGenres(ctx, tx); err != nil {
 		log.Fatal(err)
 	}
@@ -66,6 +72,39 @@ func seedRoles(ctx context.Context, tx pgx.Tx) error {
 			(2, 'USER')
 		ON CONFLICT (id) DO NOTHING
 	`)
+
+	return err
+}
+
+func seedAdmin(ctx context.Context, tx pgx.Tx) error {
+	email := os.Getenv("ADMIN_EMAIL")
+	if email == "" {
+		return fmt.Errorf("ADMIN_EMAIL environment variable is required")
+	}
+
+	password := os.Getenv("ADMIN_PASSWORD")
+	if password == "" {
+		return fmt.Errorf("ADMIN_PASSWORD environment variable is required")
+	}
+
+	name := os.Getenv("ADMIN_NAME")
+	if name == "" {
+		name = "Administrator"
+	}
+
+	hashedPassword, err := bcrypt.GenerateFromPassword(
+		[]byte(password),
+		bcrypt.DefaultCost,
+	)
+	if err != nil {
+		return fmt.Errorf("failed to hash admin password: %w", err)
+	}
+
+	_, err = tx.Exec(ctx, `
+		INSERT INTO users (name, email, password, role_id)
+		VALUES ($1, $2, $3, $4)
+		ON CONFLICT (email) DO NOTHING
+	`, name, email, string(hashedPassword), 1)
 
 	return err
 }

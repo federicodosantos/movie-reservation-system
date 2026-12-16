@@ -80,29 +80,6 @@ func ToMovieResponse(movie *domain.Movie) *MovieResponse {
 		UpdatedAt: timeConversion(movie.UpdatedAt),
 	}
 }
-
-func (mh *MovieHandler) MovieRoutes(mux *http.ServeMux) {
-	mux.HandleFunc("POST /movies", func(w http.ResponseWriter, r *http.Request) {
-		mh.Create(w, r)
-	})
-
-	mux.HandleFunc("PATCH /movies/{id}", func(w http.ResponseWriter, r *http.Request) {
-		mh.Update(w, r)
-	})
-
-	mux.HandleFunc("DELETE /movies/{id}", func(w http.ResponseWriter, r *http.Request) {
-		mh.Delete(w, r)
-	})
-
-	mux.HandleFunc("GET /movies/{id}", func(w http.ResponseWriter, r *http.Request) {
-		mh.GetByID(w, r)
-	})
-
-	mux.HandleFunc("GET /movies", func(w http.ResponseWriter, r *http.Request) {
-		mh.GetAll(w, r)
-	})
-}
-
 func (mh *MovieHandler) Create(w http.ResponseWriter, r *http.Request) {
 	r.Body = http.MaxBytesReader(w, r.Body, 1<<20)
 
@@ -277,18 +254,21 @@ func (mh *MovieHandler) Delete(w http.ResponseWriter, r *http.Request) {
 }
 
 func (mh *MovieHandler) GetAll(w http.ResponseWriter, r *http.Request) {
+	strPage := r.URL.Query().Get("page")
 	page := 1
 
-	strPage := r.URL.Query().Get("page")
-	page, err := strconv.Atoi(strPage)
-	if err != nil {
-		writeError(w, http.StatusBadRequest, ErrorResponse{
-			Error: APIError{
-				Code:    "INVALID_FORMAT",
-				Message: "invalid page format",
-			},
-		})
-		return
+	if strPage != "" {
+		parsedPage, err := strconv.Atoi(strPage)
+		if err != nil || parsedPage < 1 {
+			writeError(w, http.StatusBadRequest, ErrorResponse{
+				Error: APIError{
+					Code:    "INVALID_FORMAT",
+					Message: "invalid page format",
+				},
+			})
+			return
+		}
+		page = parsedPage
 	}
 
 	movies, err := mh.mu.GetAll(r.Context(), page)
@@ -351,4 +331,21 @@ func (mh *MovieHandler) GetByID(w http.ResponseWriter, r *http.Request) {
 	writeSuccess(w, http.StatusOK, SuccessResponse{
 		Data: ToMovieResponse(movie),
 	})
+}
+
+func (mh *MovieHandler) MovieRoutes(mux *http.ServeMux, middleware *Middleware) {
+	mux.Handle("POST /movies", middleware.RequireAuthentication(
+		middleware.RequireAdmin(http.HandlerFunc(mh.Create))))
+
+	mux.Handle("PATCH /movies/{id}", middleware.RequireAuthentication(
+		middleware.RequireAdmin(http.HandlerFunc(mh.Update))))
+
+	mux.Handle("DELETE /movies/{id}", middleware.RequireAuthentication(
+		middleware.RequireAdmin(http.HandlerFunc(mh.Delete))))
+
+	mux.Handle("GET /movies/{id}", middleware.RequireAuthentication(
+		http.HandlerFunc(mh.GetByID)))
+
+	mux.Handle("GET /movies", middleware.RequireAuthentication(
+		http.HandlerFunc(mh.GetAll)))
 }
